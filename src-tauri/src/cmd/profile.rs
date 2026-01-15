@@ -8,6 +8,7 @@ use crate::{
             profiles_reorder_safe, profiles_save_file_safe,
         },
         profiles_append_item_safe,
+        is_config_locked,
     },
     core::{CoreManager, handle, timer::Timer, tray::Tray},
     feat,
@@ -64,6 +65,12 @@ pub async fn enhance_profiles() -> CmdResult {
 /// 导入配置文件
 #[tauri::command]
 pub async fn import_profile(url: std::string::String, option: Option<PrfOption>) -> CmdResult {
+    // 企业模式：禁止导入配置
+    if is_config_locked() {
+        logging!(warn, Type::Cmd, "Enterprise mode: import_profile is locked");
+        return Err("企业模式下禁止导入配置文件 / Import is disabled in enterprise mode".into());
+    }
+
     logging!(info, Type::Cmd, "[导入订阅] 开始导入: {}", url);
 
     // 直接依赖 PrfItem::from_url 自身的超时/重试逻辑，不再使用 tokio::time::timeout 包裹
@@ -133,6 +140,12 @@ pub async fn reorder_profile(active_id: String, over_id: String) -> CmdResult {
 /// 创建一个新的配置文件
 #[tauri::command]
 pub async fn create_profile(item: PrfItem, file_data: Option<String>) -> CmdResult {
+    // 企业模式：禁止创建配置
+    if is_config_locked() {
+        logging!(warn, Type::Cmd, "Enterprise mode: create_profile is locked");
+        return Err("企业模式下禁止创建配置文件 / Create is disabled in enterprise mode".into());
+    }
+
     match profiles_append_item_with_filedata_safe(&item, file_data).await {
         Ok(_) => {
             // 发送配置变更通知
@@ -173,6 +186,12 @@ pub async fn update_profile(index: String, option: Option<PrfOption>) -> CmdResu
 /// 删除配置文件
 #[tauri::command]
 pub async fn delete_profile(index: String) -> CmdResult {
+    // 企业模式：禁止删除配置
+    if is_config_locked() {
+        logging!(warn, Type::Cmd, "Enterprise mode: delete_profile is locked");
+        return Err("企业模式下禁止删除配置文件 / Delete is disabled in enterprise mode".into());
+    }
+
     // 使用Send-safe helper函数
     let should_update = profiles_delete_item_safe(&index).await.stringify_err()?;
     profiles_save_file_safe().await.stringify_err()?;
@@ -407,6 +426,12 @@ pub async fn patch_profiles_config_by_profile_index(profile_index: String) -> Cm
 /// 修改某个profile item的
 #[tauri::command]
 pub async fn patch_profile(index: String, profile: PrfItem) -> CmdResult {
+    // 企业模式：禁止修改配置（但允许切换配置）
+    if is_config_locked() {
+        logging!(warn, Type::Cmd, "Enterprise mode: patch_profile is locked");
+        return Err("企业模式下禁止修改配置文件 / Edit is disabled in enterprise mode".into());
+    }
+
     // 保存修改前检查是否有更新 update_interval
     let profiles = Config::profiles().await;
     let should_refresh_timer = if let Ok(old_profile) = profiles.latest_arc().get_item(&index)
@@ -473,6 +498,12 @@ pub async fn read_profile_file(index: String) -> CmdResult<String> {
     };
     let data = item.read_file().await.stringify_err()?;
     Ok(data)
+}
+
+/// 检查是否启用企业模式
+#[tauri::command]
+pub fn is_enterprise_mode_enabled() -> bool {
+    is_config_locked()
 }
 
 /// 获取下一次更新时间

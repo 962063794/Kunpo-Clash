@@ -13,6 +13,10 @@ export async function getProfiles() {
   return invoke<IProfilesConfig>("get_profiles");
 }
 
+export async function isEnterpriseModeEnabled() {
+  return invoke<boolean>("is_enterprise_mode_enabled");
+}
+
 export async function enhanceProfiles() {
   return invoke<void>("enhance_profiles");
 }

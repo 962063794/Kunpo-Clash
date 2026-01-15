@@ -54,6 +54,7 @@ import {
   //restartCore,
   getRuntimeLogs,
   importProfile,
+  isEnterpriseModeEnabled,
   reorderProfile,
   updateProfile,
 } from "@/services/cmds";
@@ -104,6 +105,7 @@ const ProfilePage = () => {
   const [disabled, setDisabled] = useState(false);
   const [activatings, setActivatings] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [isEnterpriseMode, setIsEnterpriseMode] = useState(false);
 
   // Batch selection states
   const [batchMode, setBatchMode] = useState(false);
@@ -796,6 +798,11 @@ const ProfilePage = () => {
     };
   }, []);
 
+  // 检查企业模式
+  useEffect(() => {
+    isEnterpriseModeEnabled().then(setIsEnterpriseMode).catch(console.error);
+  }, []);
+
   return (
     <BasePage
       full
@@ -805,15 +812,17 @@ const ProfilePage = () => {
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           {!batchMode ? (
             <>
-              {/* Batch mode toggle button */}
-              <IconButton
-                size="small"
-                color="inherit"
-                title={t("profiles.page.batch.title")}
-                onClick={toggleBatchMode}
-              >
-                <CheckBoxOutlineBlankRounded />
-              </IconButton>
+              {/* Batch mode toggle button - Disabled in enterprise mode */}
+              {!isEnterpriseMode && (
+                <IconButton
+                  size="small"
+                  color="inherit"
+                  title={t("profiles.page.batch.title")}
+                  onClick={toggleBatchMode}
+                >
+                  <CheckBoxOutlineBlankRounded />
+                </IconButton>
+              )}
 
               <IconButton
                 size="small"
@@ -923,18 +932,19 @@ const ProfilePage = () => {
         <BaseStyledTextField
           value={url}
           variant="outlined"
+          disabled={isEnterpriseMode}
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.nativeEvent.isComposing) {
               return;
             }
-            if (!url || disabled || loading) {
+            if (!url || disabled || loading || isEnterpriseMode) {
               return;
             }
             event.preventDefault();
             void onImport();
           }}
-          placeholder={t("profiles.page.importForm.placeholder")}
+          placeholder={isEnterpriseMode ? "Enterprise Mode: Configuration Locked" : t("profiles.page.importForm.placeholder")}
           slotProps={{
             input: {
               sx: { pr: 1 },
@@ -961,7 +971,7 @@ const ProfilePage = () => {
           }}
         />
         <LoadingButton
-          disabled={!url || disabled}
+          disabled={!url || disabled || isEnterpriseMode}
           loading={loading}
           variant="contained"
           size="small"

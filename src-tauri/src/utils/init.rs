@@ -1,6 +1,6 @@
 // #[cfg(not(feature = "tracing"))]
 use crate::{
-    config::{Config, IClashTemp, IProfiles, IVerge},
+    config::{Config, IClashTemp, IProfiles, IVerge, is_enterprise_mode, get_enterprise_config},
     constants,
     core::handle,
     logging,
@@ -242,6 +242,7 @@ async fn initialize_config_files() -> Result<()> {
         logging!(info, Type::Setup, "Created verge config at {:?}", path);
     }
 
+    // 先创建 profiles.yaml（如果不存在）
     if let Ok(path) = dirs::profiles_path()
         && !path.exists()
     {
@@ -252,11 +253,94 @@ async fn initialize_config_files() -> Result<()> {
         logging!(info, Type::Setup, "Created profiles config at {:?}", path);
     }
 
+    // 企业模式：在 profiles.yaml 创建后，初始化内置配置
+    if is_enterprise_mode() {
+        logging!(info, Type::Setup, "Enterprise mode enabled");
+        if let Err(e) = init_enterprise_config().await {
+            logging!(warn, Type::Setup, "Failed to initialize enterprise config: {}", e);
+        }
+    }
+
     // 验证并修正verge配置
     IVerge::validate_and_fix_config()
         .await
         .map_err(|e| anyhow::anyhow!("Failed to validate verge config: {}", e))?;
 
+    Ok(())
+}
+
+/// 初始化企业配置
+async fn init_enterprise_config() -> Result<()> {
+    use crate::config::{PrfItem, PrfOption};
+    
+    let app_profiles_dir = dirs::app_profiles_dir()?;
+    let enterprise_profile_path = app_profiles_dir.join("enterprise.yaml");
+    
+    // 如果企业配置文件不存在，则创建
+    if !enterprise_profile_path.exists() {
+        let config = get_enterprise_config()?;
+        help::save_yaml(
+            &enterprise_profile_path,
+            &config,
+            Some("# 企业内置配置 - Enterprise Configuration\n# 请联系IT部门修改此配置")
+        ).await?;
+        logging!(info, Type::Setup, "Created enterprise config at {:?}", enterprise_profile_path);
+    }
+    
+    // 检查 profiles.yaml 中是否已有企业配置项
+    let profiles_path = dirs::profiles_path()?;
+    if profiles_path.exists() {
+        let profiles = Config::profiles().await;
+        let profiles_data = profiles.data_arc();
+        
+        // 检查是否已存在企业配置
+        let enterprise_uid = "enterprise";
+        let has_enterprise = profiles_data.items.as_ref()
+            .map(|items| items.iter().any(|item| {
+                item.uid.as_ref().map(|uid| uid.as_str()) == Some(enterprise_uid)
+            }))
+            .unwrap_or(false);
+        
+        // 如果不存在，添加企业配置项
+        if !has_enterprise {
+            let enterprise_item = PrfItem {
+                uid: Some(enterprise_uid.into()),
+                itype: Some("local".into()),
+                name: Some("企业内置配置".into()),
+                desc: Some("Enterprise Configuration - 公司内网代理配置".into()),
+                file: Some("enterprise.yaml".into()),
+                url: None,
+                selected: None,
+                extra: None,
+                updated: Some(chrono::Local::now().timestamp() as usize),
+                option: Some(PrfOption::default()),
+                home: None,
+                file_data: None,
+            };
+            
+            drop(profiles);
+            let mut profiles = Config::profiles().await;
+            profiles.edit_draft(|draft| {
+                let items = draft.items.get_or_insert_with(Vec::new);
+                items.insert(0, enterprise_item);
+                
+                // 如果没有当前配置，设置企业配置为当前配置
+                if draft.current.is_none() {
+                    draft.current = Some(enterprise_uid.into());
+                }
+            });
+            
+            profiles.apply();
+            
+            // 保存更新后的 profiles 配置
+            if let Err(e) = profiles.data_arc().save_file().await {
+                logging!(warn, Type::Setup, "Failed to save profiles config: {}", e);
+            } else {
+                logging!(info, Type::Setup, "Added enterprise config to profiles list");
+            }
+        }
+    }
+    
     Ok(())
 }
 
